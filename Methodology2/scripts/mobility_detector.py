@@ -80,6 +80,11 @@ def load_mobility_features(path: str):
                         "vehicle_count": int(float(row["vehicle_count"])),
                         "average_speed": float(row["average_speed"]),
                     }
+                    raw_unix = row.get("timestamp_unix")
+                    if raw_unix not in (None, ""):
+                        unix_val = float(raw_unix)
+                        if unix_val > 0:
+                            record["timestamp_unix"] = unix_val
                 except (TypeError, ValueError, KeyError):
                     skipped += 1
                     continue
@@ -102,8 +107,9 @@ def load_mobility_features(path: str):
         )
 
 
-def nearest_sample(records, elapsed, max_age):
-    """Return the mobility record closest in time to ``elapsed`` seconds.
+def nearest_sample(records, elapsed, max_age, now_unix=None):
+    """Return the mobility record closest in time to ``elapsed`` seconds
+    (or ``now_unix`` wall-clock seconds when live ``timestamp_unix`` rows exist).
 
     Returns ``None`` when there are no records, or when the closest record is
     older/farther than ``max_age`` seconds (stale-data guard). This prevents an
@@ -112,6 +118,15 @@ def nearest_sample(records, elapsed, max_age):
     """
     if not records:
         return None
+    if now_unix is not None:
+        live_records = [r for r in records if "timestamp_unix" in r]
+        if live_records:
+            sample = min(
+                live_records, key=lambda r: abs(r["timestamp_unix"] - now_unix)
+            )
+            if abs(sample["timestamp_unix"] - now_unix) > max_age:
+                return None
+            return sample
     sample = min(records, key=lambda r: abs(r["time"] - elapsed))
     if abs(sample["time"] - elapsed) > max_age:
         return None

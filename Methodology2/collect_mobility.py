@@ -41,14 +41,25 @@ def main(argv=None):
     try:
         import traci
     except ImportError:
-        print(
-            "ERROR: the 'traci' package (from SUMO) is not available.\n"
-            "Install SUMO and set SUMO_HOME, then: pip install traci\n"
-            "This step requires the SUMO runtime and cannot run in a plain "
-            "container.",
-            file=sys.stderr,
-        )
-        return 2
+        import os
+        for candidate in (
+            os.path.join(os.environ.get("SUMO_HOME", ""), "tools"),
+            "/usr/share/sumo/tools",
+            "/usr/local/share/sumo/tools",
+        ):
+            if candidate and os.path.isdir(candidate) and candidate not in sys.path:
+                sys.path.insert(0, candidate)
+        try:
+            import traci
+        except ImportError:
+            print(
+                "ERROR: the 'traci' package (from SUMO) is not available.\n"
+                "Install SUMO and set SUMO_HOME, then: pip install traci\n"
+                "This step requires the SUMO runtime and cannot run in a plain "
+                "container.",
+                file=sys.stderr,
+            )
+            return 2
 
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
 

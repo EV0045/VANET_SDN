@@ -1,3 +1,4 @@
+import os
 import time
 from paillier_crypto import (
     generate_keys,
@@ -6,8 +7,8 @@ from paillier_crypto import (
     add_ciphertexts
 )
 
-TEST_BITS = 256
-ITERATIONS = 20
+TEST_BITS = int(os.environ.get("PAILLIER_KEY_BITS", "2048"))
+ITERATIONS = int(os.environ.get("PAILLIER_ITERATIONS", "20"))
 
 start = time.perf_counter()
 private_key, public_key = generate_keys(TEST_BITS)

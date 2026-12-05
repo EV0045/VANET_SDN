@@ -10,9 +10,9 @@ from paillier_crypto import (
     add_ciphertexts
 )
 
-KEY_BITS = 256
+KEY_BITS = int(os.environ.get("PAILLIER_KEY_BITS", "2048"))
 OBSERVER_COUNTS = [1, 3, 5, 10]
-TRIALS = 20
+TRIALS = int(os.environ.get("PAILLIER_TRIALS", "10"))
 PLAINTEXT_REPEATS = 10000
 PENALTY = 10
 

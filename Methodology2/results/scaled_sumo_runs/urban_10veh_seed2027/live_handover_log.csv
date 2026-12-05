@@ -1,0 +1,5 @@
+timestamp_unix,time_seconds,station,previous_ap,current_ap,handover_count
+1796434203.303,0.219,sta7,ap1,ap2,1
+1796434203.483,0.399,sta10,ap2,ap1,1
+1796434230.854,27.770,sta9,ap1,ap2,1
+1796434238.916,35.832,sta10,ap1,ap2,2

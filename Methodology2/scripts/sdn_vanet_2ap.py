@@ -16,7 +16,9 @@ from pathlib import Path
 from mininet.log import setLogLevel, info
 from mn_wifi.cli import CLI
 from mn_wifi.net import Mininet_wifi
+from mn_wifi.node import OVSKernelAP
 from mininet.node import RemoteController, OVSSwitch
+from handover_tracker import HandoverTracker
 
 OUTPUT = (
     Path(__file__).resolve().parents[1]
@@ -43,17 +45,20 @@ AP_TXPOWER = int(_txp) if _txp else None
 # roam for the handover demonstration. Override with e.g.
 #   DOS_STATION_AP_MAP="sta2:ap1,sta3:ap2"
 STATION_AP_MAP = os.environ.get("DOS_STATION_AP_MAP", "sta2:ap1,sta3:ap2")
+NUM_STATIONS = max(3, int(os.environ.get("DOS_NUM_STATIONS", "10")))
 
 
-def _ap_kwargs(channel, position):
+def _ap_kwargs(channel, position, dpid, client_isolation=False):
     """Common addAccessPoint kwargs, adding txpower only when configured."""
     kwargs = dict(
+        dpid=dpid,
+        protocols='OpenFlow13',
         ssid='sdnvanet',
         mode='g',
         channel=channel,
         position=position,
         range=AP_RANGE,
-        client_isolation=False,
+        client_isolation=client_isolation,
     )
     if AP_TXPOWER is not None:
         kwargs['txpower'] = AP_TXPOWER
@@ -164,32 +169,34 @@ def _parse_station_ap_map(spec):
 
 
 def topology():
-    net = Mininet_wifi(switch=OVSSwitch)
+    net = Mininet_wifi(switch=OVSSwitch, accessPoint=OVSKernelAP)
 
-    info("*** Creating nodes\n")
+    info("*** Creating %s stations\n" % NUM_STATIONS)
 
-    sta1 = net.addStation(
-        'sta1',
-        ip='10.0.0.1/24',
-        position='10,30,0'
+    default_positions = {
+        1: '10,30,0',
+        2: '20,30,0',
+        3: '60,30,0',
+    }
+    stations = {}
+    for idx in range(1, NUM_STATIONS + 1):
+        name = f'sta{idx}'
+        pos = default_positions.get(idx, f'{12 + ((idx - 4) * 8) % 56},30,0')
+        stations[name] = net.addStation(
+            name,
+            ip=f'10.0.0.{idx}/24',
+            position=pos,
+        )
+    sta1 = stations['sta1']
+
+    ap1 = net.addAccessPoint(
+        'ap1', **_ap_kwargs('1', '15,30,0', '1000000000000001', False)
+    )
+    ap2 = net.addAccessPoint(
+        'ap2', **_ap_kwargs('6', '55,30,0', '1000000000000002', True)
     )
 
-    net.addStation(
-        'sta2',
-        ip='10.0.0.2/24',
-        position='20,30,0'
-    )
-
-    net.addStation(
-        'sta3',
-        ip='10.0.0.3/24',
-        position='60,30,0'
-    )
-
-    ap1 = net.addAccessPoint('ap1', **_ap_kwargs('1', '15,30,0'))
-    ap2 = net.addAccessPoint('ap2', **_ap_kwargs('6', '55,30,0'))
-
-    s1 = net.addSwitch('s1')
+    s1 = net.addSwitch('s1', dpid='0000000000000001', protocols='OpenFlow13')
 
     c0 = net.addController(
         'c0',
@@ -202,7 +209,7 @@ def topology():
     net.setPropagationModel(model='logDistance', exp=PROP_EXP)
     net.configureNodes()
 
-    net.addLink(ap1, s1, port1=1, port2=1)
+    net.addLink(ap1, s1, port1=2, port2=1)
     net.addLink(ap2, s1, port1=2, port2=2)
 
     info("*** Configuring station mobility\n")
@@ -251,11 +258,7 @@ def topology():
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
 
     stop_monitor = threading.Event()
-    handover_state = {
-        'previous_ap': None,
-        'pending_departure': None,
-        'handovers': 0
-    }
+    handover_state = HandoverTracker()
 
     start_time = time.time()
 
@@ -275,7 +278,7 @@ def topology():
 
     def monitor_association():
         current_ap = get_associated_ap()
-        handover_state['previous_ap'] = current_ap
+        handover_state.observe(current_ap, time.time())
 
         with open(OUTPUT, 'w', newline='', buffering=1) as file:
             writer = csv.writer(file)
@@ -302,62 +305,29 @@ def topology():
             while not stop_monitor.is_set():
                 try:
                     new_ap = get_associated_ap()
-                    old_ap = handover_state['previous_ap']
-
-                    if new_ap != old_ap:
-                        now = time.time()
+                    now = time.time()
+                    transition = handover_state.observe(new_ap, now)
+                    if transition is not None:
+                        old_ap, current_ap, handover_count, completed = transition
                         elapsed = now - start_time
-                        handover_count = 0
-
-                        if new_ap == 'NONE':
-                            handover_state['pending_departure'] = (
-                                old_ap,
-                                now
-                            )
-
-                        elif handover_state['pending_departure'] is not None:
-                            departed_ap, departed_time = (
-                                handover_state['pending_departure']
-                            )
-
-                            if (
-                                 new_ap != departed_ap
-                                 and now - departed_time <= 5 
-                            ):
-                                handover_state['handovers'] += 1
-                                handover_count = handover_state['handovers']
-
-                                writer.writerow([
-                                    f'{now:.3f}',
-                                    f'{elapsed:.3f}',
-                                    'sta1',
-                                    departed_ap,
-                                    new_ap,
-                                    handover_count
-                                ])
-
-                                info(
-                                    f"*** HANDOVER: sta1 {departed_ap} "
-                                    f"-> {new_ap}; total="
-                                    f"{handover_count}\n"
-                                )
-
-                            handover_state['pending_departure'] = None
-
                         writer.writerow([
                             f'{now:.3f}',
                             f'{elapsed:.3f}',
                             'sta1',
                             old_ap,
-                            new_ap,
+                            current_ap,
                             handover_count
                         ])
-
-                        info(
-                            f"*** Association change: sta1 "
-                            f"{old_ap} -> {new_ap}\n"
-                        )
-                        handover_state['previous_ap'] = new_ap
+                        if completed:
+                            info(
+                                f"*** HANDOVER: sta1 {old_ap} -> {current_ap}; "
+                                f"total={handover_count}\n"
+                            )
+                        else:
+                            info(
+                                f"*** Association change: sta1 "
+                                f"{old_ap} -> {current_ap}\n"
+                            )
 
                     stop_monitor.wait(0.2)
 
@@ -383,7 +353,7 @@ def topology():
         net.stop()
 
     print("Handover log:", OUTPUT)
-    print("Observed completed handovers:", handover_state['handovers'])
+    print("Observed completed handovers:", handover_state.handovers)
 
 
 if __name__ == '__main__':

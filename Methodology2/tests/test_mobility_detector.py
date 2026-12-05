@@ -80,6 +80,29 @@ class NearestSampleTest(unittest.TestCase):
     def test_empty_records(self):
         self.assertIsNone(md.nearest_sample([], 1.0, max_age=5.0))
 
+    def test_live_unix_timestamp_alignment(self):
+        path = _write_csv(
+            "time,vehicle_count,average_speed,timestamp_unix\n"
+            "2.0,9,3.5,1700000100.5\n"
+        )
+        try:
+            records, report = md.load_mobility_features(path)
+            self.assertTrue(report.ok)
+            # Even if elapsed=50 (controller started 48s earlier), wall-clock aligns:
+            s = md.nearest_sample(
+                records, elapsed=50.0, max_age=5.0, now_unix=1700000101.0
+            )
+            self.assertIsNotNone(s)
+            self.assertEqual(s["vehicle_count"], 9)
+            # Stale wall-clock sample returns None:
+            self.assertIsNone(
+                md.nearest_sample(
+                    records, elapsed=2.0, max_age=5.0, now_unix=1700000200.0
+                )
+            )
+        finally:
+            os.remove(path)
+
 
 class SelectThresholdTest(unittest.TestCase):
     def setUp(self):

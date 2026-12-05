@@ -1,0 +1,30 @@
+loading app /home/ev/MarsVanet-main_MED2 (1)/MarsVanet-main/Methodology2/scripts/dos_defense_v2.py
+loading app ryu.controller.ofp_handler
+instantiating app /home/ev/MarsVanet-main_MED2 (1)/MarsVanet-main/Methodology2/scripts/dos_defense_v2.py of DOSDefense
+Loaded 0 mobility records from /home/ev/MarsVanet-main_MED2 (1)/MarsVanet-main/Methodology2/results/scaled_sumo_runs/highway_10veh_seed2027/live_mobility_features.csv (skipped 0 rows)
+Config: {'ap2_dpid': 1152921504606846978, 'ap2_in_port': 1, 'ap2_out_port': 2, 'window_seconds': 4.0, 'base_threshold_pps': 120.0, 'destination_ip': '10.0.0.2', 'meter_rate_kbps': 500, 'meter_burst': 50, 'meter_hard_timeout': 20, 'stage1_dwell_seconds': 7.0, 'stats_poll_seconds': 1.0, 'stage2_block_seconds': 13, 'detector_reset_seconds': 5.0, 'trust_penalty': 0.4, 'mobility_csv': '/home/ev/MarsVanet-main_MED2 (1)/MarsVanet-main/Methodology2/results/scaled_sumo_runs/highway_10veh_seed2027/live_mobility_features.csv', 'mobility_max_age_seconds': 8.0, 'dense_vehicle_count': 15, 'slow_speed_mps': 5.0, 'sparse_vehicle_count': 12, 'fast_speed_mps': 20.0, 'dense_threshold_pps': 90.0, 'sparse_threshold_pps': 150.0, 'handover_csv': '/home/ev/MarsVanet-main_MED2 (1)/MarsVanet-main/Methodology2/results/scaled_sumo_runs/highway_10veh_seed2027/live_handover_log.csv', 'handover_window_seconds': 60.0, 'high_handover_rate': 12.0, 'handover_poll_seconds': 2.0, 'handover_threshold_floor_pps': 150.0}
+Handover CSV path: /home/ev/MarsVanet-main_MED2 (1)/MarsVanet-main/Methodology2/results/scaled_sumo_runs/highway_10veh_seed2027/live_handover_log.csv
+instantiating app ryu.controller.ofp_handler of OFPHandler
+Recent handovers=0; handover rate=0.00/min
+Recent handovers=0; handover rate=0.00/min
+Recent handovers=0; handover rate=0.00/min
+Recent handovers=0; handover rate=0.00/min
+Recent handovers=0; handover rate=0.00/min
+Switch ready: dpid=1
+Switch ready: dpid=1152921504606846977
+AP2 monitor flow installed (dpid=1152921504606846978 in_port=1 dst=10.0.0.2)
+Switch ready: dpid=1152921504606846978
+Recent handovers=0; handover rate=0.00/min
+Recent handovers=0; handover rate=0.00/min
+Handover observed: ap1 -> ap2 at 1796434669.814
+Handover observed: ap1 -> ap2 at 1796434670.262
+Recent handovers=2; handover rate=2.00/min
+Recent handovers=2; handover rate=2.00/min
+Recent handovers=2; handover rate=2.00/min
+Recent handovers=2; handover rate=2.00/min
+Handover observed: ap2 -> ap1 at 1796434720.337
+Recent handovers=3; handover rate=3.00/min
+Switch disconnected: dpid=1
+Switch disconnected: dpid=1152921504606846977
+Switch disconnected: dpid=1152921504606846978
+Recent handovers=1; handover rate=1.00/min

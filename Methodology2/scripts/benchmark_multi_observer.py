@@ -9,8 +9,8 @@ from paillier_crypto import (
     add_ciphertexts
 )
 
-KEY_BITS = 256
-OBSERVER_COUNTS = [1, 3, 5, 10]
+KEY_BITS = int(os.environ.get("PAILLIER_KEY_BITS", "2048"))
+OBSERVER_COUNTS = [1, 3, 5, 10, 20]
 
 # Freshly generated results go to Methodology2/results/ by default so the
 # committed historical evidence in final_evidence/ is never overwritten.

@@ -20,11 +20,12 @@ split into **(A) runtime-independent** steps that run anywhere with Python, and
 # All crypto + detection + mitigation decision-logic unit tests:
 bash Methodology2/run_tests.sh
 
-# Cryptographic micro-benchmarks (write real numbers to Methodology2/results/):
+# Cryptographic micro-benchmarks (2048-bit default; write real numbers to Methodology2/results/):
 python3 Methodology2/scripts/benchmark_paillier.py
-python3 Methodology2/scripts/save_paillier_results.py
+python3 Methodology2/scripts/save_paillier_results.py 2048 20
+python3 Methodology2/scripts/save_paillier_keysize_comparison.py
 python3 Methodology2/scripts/benchmark_multi_observer.py
-python3 Methodology2/scripts/compare_trust_aggregation.py
+PAILLIER_TRIALS=5 python3 Methodology2/scripts/compare_trust_aggregation.py
 
 # Mobility-aware threshold + progressive-mitigation logic demonstration:
 python3 Methodology2/scripts/detector_demo.py

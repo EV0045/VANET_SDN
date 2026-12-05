@@ -1,0 +1,4 @@
+requested_key_bits,key_size_bits,iterations,key_generation_ms,average_encryption_ms,average_decryption_ms,average_homomorphic_addition_ms,correctness
+256,256,20,9.227,0.832,0.85,0.004,PASS
+1024,1024,20,222.897,42.054,80.372,0.053,PASS
+2048,2047,20,8965.444,502.51,491.103,0.678,PASS

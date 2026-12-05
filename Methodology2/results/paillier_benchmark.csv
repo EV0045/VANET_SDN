@@ -1,8 +1,8 @@
 metric,value
-key_size_bits,255
+key_size_bits,2048
 iterations,20
-key_generation_ms,3.773
-average_encryption_ms,0.303
-average_decryption_ms,0.306
-average_homomorphic_addition_ms,0.001
+key_generation_ms,6197.945
+average_encryption_ms,706.985
+average_decryption_ms,539.225
+average_homomorphic_addition_ms,0.092
 correctness,PASS

@@ -66,8 +66,8 @@ def benchmark(key_bits, iterations):
 
 
 def main(argv):
-    key_bits = int(argv[1]) if len(argv) > 1 else 256
-    iterations = int(argv[2]) if len(argv) > 2 else 20
+    key_bits = int(argv[1]) if len(argv) > 1 else int(os.environ.get("PAILLIER_KEY_BITS", "2048"))
+    iterations = int(argv[2]) if len(argv) > 2 else int(os.environ.get("PAILLIER_ITERATIONS", "20"))
     result = benchmark(key_bits, iterations)
 
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)

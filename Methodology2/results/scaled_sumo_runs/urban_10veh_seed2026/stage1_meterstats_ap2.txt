@@ -1,0 +1,4 @@
+# ovs-ofctl -O OpenFlow13 meter-stats ap2
+OFPST_METER reply (OF1.3) (xid=0x2):
+meter:100 flow_count:1 packet_in_count:2927 byte_in_count:872246 duration:6.312s bands:
+0: packet_count:1669 byte_count:497362

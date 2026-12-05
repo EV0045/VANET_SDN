@@ -1,0 +1,14 @@
+# ovs-ofctl -O OpenFlow13 dump-flows ap2
+OFPST_FLOW reply (OF1.3) (xid=0x2):
+ cookie=0x0, duration=27.508s, table=0, n_packets=106, n_bytes=31588, priority=50,udp,in_port=1,nw_dst=10.0.0.2 actions=CONTROLLER:65509
+ cookie=0x0, duration=13.425s, table=0, n_packets=0, n_bytes=0, priority=1,in_port=2,dl_src=02:00:00:00:01:00,dl_dst=02:00:00:00:02:00 actions=output:1
+ cookie=0x0, duration=13.121s, table=0, n_packets=0, n_bytes=0, priority=1,in_port=2,dl_src=02:00:00:00:01:00,dl_dst=02:00:00:00:04:00 actions=output:1
+ cookie=0x0, duration=12.853s, table=0, n_packets=0, n_bytes=0, priority=1,in_port=2,dl_src=02:00:00:00:01:00,dl_dst=02:00:00:00:05:00 actions=output:1
+ cookie=0x0, duration=12.601s, table=0, n_packets=0, n_bytes=0, priority=1,in_port=1,dl_src=02:00:00:00:07:00,dl_dst=02:00:00:00:01:00 actions=output:2
+ cookie=0x0, duration=12.428s, table=0, n_packets=0, n_bytes=0, priority=1,in_port=2,dl_src=02:00:00:00:01:00,dl_dst=02:00:00:00:07:00 actions=output:1
+ cookie=0x0, duration=12.233s, table=0, n_packets=0, n_bytes=0, priority=1,in_port=1,dl_src=02:00:00:00:09:00,dl_dst=02:00:00:00:01:00 actions=output:2
+ cookie=0x0, duration=12.071s, table=0, n_packets=0, n_bytes=0, priority=1,in_port=2,dl_src=02:00:00:00:01:00,dl_dst=02:00:00:00:09:00 actions=output:1
+ cookie=0x0, duration=0.050s, table=0, n_packets=0, n_bytes=0, priority=1,in_port=1,dl_src=02:00:00:00:05:00,dl_dst=02:00:00:00:01:00 actions=output:2
+ cookie=0x0, duration=0.031s, table=0, n_packets=0, n_bytes=0, priority=1,in_port=1,dl_src=02:00:00:00:02:00,dl_dst=02:00:00:00:01:00 actions=output:2
+ cookie=0x0, duration=0.031s, table=0, n_packets=0, n_bytes=0, priority=1,in_port=1,dl_src=02:00:00:00:04:00,dl_dst=02:00:00:00:01:00 actions=output:2
+ cookie=0x0, duration=27.510s, table=0, n_packets=131, n_bytes=11092, priority=0 actions=CONTROLLER:65509
