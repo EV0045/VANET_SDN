@@ -1,7 +1,8 @@
 import os
 import time
 from paillier_crypto import (
-    generate_keys,
+    key_gen,
+    bits_to_digits,
     encrypt,
     decrypt,
     add_ciphertexts
@@ -11,7 +12,7 @@ TEST_BITS = int(os.environ.get("PAILLIER_KEY_BITS", "2048"))
 ITERATIONS = int(os.environ.get("PAILLIER_ITERATIONS", "20"))
 
 start = time.perf_counter()
-private_key, public_key = generate_keys(TEST_BITS)
+private_key, public_key = key_gen("both", bits_to_digits(TEST_BITS))
 keygen_ms = (time.perf_counter() - start) * 1000
 
 messages = list(range(1, ITERATIONS + 1))

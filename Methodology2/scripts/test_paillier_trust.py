@@ -1,5 +1,5 @@
 from paillier_crypto import (
-    generate_keys,
+    key_gen,
     encrypt,
     decrypt,
     add_ciphertexts
@@ -7,7 +7,7 @@ from paillier_crypto import (
 
 SCALE = 100
 
-private_key, public_key = generate_keys(64)
+private_key, public_key = key_gen("both", 20)
 
 penalties = [40, 40, 20]
 

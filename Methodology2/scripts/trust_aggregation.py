@@ -92,7 +92,7 @@ class Aggregator:
     _count: int = field(default=0, init=False)
 
     def __post_init__(self):
-        (self._n,) = self.public_key
+        self._n = self.public_key[0]
         # Leave a large safety margin below N.
         self._max_count = max(1, (self._n // 2) // max(1, self.max_contribution))
 
@@ -143,7 +143,7 @@ class AggregationResult:
 def run_privacy_preserving_aggregation(
     contributions: List[int],
     threshold: float,
-    key_bits: int = 256,
+    key_digits: int = 20,
     max_contribution: int = 100,
     keys=None,
 ):
@@ -158,7 +158,7 @@ def run_privacy_preserving_aggregation(
     on any malformed/out-of-range contribution.
     """
     if keys is None:
-        private_key, public_key = paillier.generate_keys(key_bits)
+        private_key, public_key = paillier.key_gen("both", key_digits)
     else:
         private_key, public_key = keys
 

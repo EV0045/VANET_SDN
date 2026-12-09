@@ -46,6 +46,9 @@ from ryu.lib import hub
 
 import med2_config
 import mobility_detector as md
+import paillier_crypto as paillier
+import trust_aggregation as ta
+from dos_evidence import calculate_dos_evidence
 
 
 METER_FLOW_PRIORITY = 60
@@ -124,8 +127,152 @@ class DOSDefense(app_manager.RyuApp):
         self.logger.info("Config: %s", self.cfg.as_dict())
         self.logger.info("Handover CSV path: %s", self.handover_path)
 
+        # Paillier privacy-preserving DoS-evidence aggregation.
+        self._init_paillier()
+
         hub.spawn(self.monitor_handovers)
         hub.spawn(self.monitor_openflow_stats)
+
+    # --- Paillier encrypted DoS-evidence aggregation -----------------------
+
+    def _init_paillier(self):
+        """Initialise Paillier keys (via key_gen) and per-source aggregators."""
+        self.paillier_private_key = None
+        self.paillier_public_key = None
+        self.paillier_observer = None
+        self.paillier_decryptor = None
+        self.paillier_aggregators = {}      # (dpid, source_ip) -> ta.Aggregator
+        self.paillier_evidence = {}         # (dpid, source_ip) -> latest dict
+        self._last_paillier_record = {}     # (dpid, source_ip) -> monotonic time
+
+        if not getattr(self.cfg, "paillier_enabled", False):
+            return
+
+        digits = max(4, int(getattr(self.cfg, "paillier_key_digits", 20)))
+        max_contrib = max(
+            1, int(getattr(self.cfg, "paillier_max_contribution", 100))
+        )
+        private_key, public_key = paillier.key_gen("both", digits)
+        self.paillier_private_key = private_key
+        self.paillier_public_key = public_key
+        self.paillier_observer = ta.Observer(
+            public_key, name="ryu-controller", max_contribution=max_contrib
+        )
+        self.paillier_decryptor = ta.Decryptor(private_key)
+        self.logger.info(
+            "Paillier enabled: key_digits=%s modulus_bits=%s evidence_threshold=%s",
+            digits,
+            public_key[0].bit_length(),
+            getattr(self.cfg, "paillier_evidence_threshold", 100),
+        )
+
+    def _paillier_aggregator(self, key):
+        """Return (or create) the homomorphic Aggregator for one source."""
+        aggregators = getattr(self, "paillier_aggregators", None)
+        public_key = getattr(self, "paillier_public_key", None)
+        if aggregators is None or public_key is None:
+            return None
+        aggregator = aggregators.get(key)
+        if aggregator is None:
+            max_contrib = max(
+                1, int(getattr(self.cfg, "paillier_max_contribution", 100))
+            )
+            aggregator = ta.Aggregator(public_key, max_contribution=max_contrib)
+            aggregators[key] = aggregator
+        return aggregator
+
+    def _reset_paillier_source(self, key):
+        """Clear encrypted evidence state for one source (e.g. on recovery)."""
+        for attr in ("paillier_aggregators", "paillier_evidence", "_last_paillier_record"):
+            mapping = getattr(self, attr, None)
+            if mapping is not None:
+                mapping.pop(key, None)
+
+    def submit_encrypted_evidence(self, dpid, source_ip, ciphertext):
+        """Homomorphically add an observer's encrypted DoS-evidence ciphertext.
+
+        The aggregator holds only the public key and never decrypts individual
+        contributions.
+        """
+        if not getattr(self.cfg, "paillier_enabled", False):
+            return None
+        key = self._key(dpid, source_ip)
+        aggregator = self._paillier_aggregator(key)
+        if aggregator is None:
+            return None
+        aggregator.add(ciphertext)
+        return aggregator.count
+
+    def evaluate_encrypted_evidence(self, dpid, source_ip):
+        """Decrypt ONLY the homomorphic aggregate for ``(dpid, source_ip)``.
+
+        Returns an :class:`trust_aggregation.AggregationResult` (or ``None``
+        when Paillier is disabled / uninitialised).
+        """
+        if not getattr(self.cfg, "paillier_enabled", False):
+            return None
+        decryptor = getattr(self, "paillier_decryptor", None)
+        if decryptor is None:
+            return None
+        key = self._key(dpid, source_ip)
+        aggregator = self._paillier_aggregator(key)
+        if aggregator is None:
+            return None
+        total = decryptor.reveal(aggregator.ciphertext)
+        count = aggregator.count
+        average = (total / count) if count else 0.0
+        threshold = float(getattr(self.cfg, "paillier_evidence_threshold", 100))
+        result = ta.AggregationResult(
+            observer_count=count,
+            decrypted_total=total,
+            average=average,
+            over_threshold=total >= threshold,
+            threshold=threshold,
+        )
+        evidence_map = getattr(self, "paillier_evidence", None)
+        if evidence_map is not None:
+            evidence_map[key] = {
+                "observer_count": result.observer_count,
+                "decrypted_total": result.decrypted_total,
+                "average": result.average,
+                "over_threshold": result.over_threshold,
+                "threshold": result.threshold,
+            }
+        return result
+
+    def _record_paillier_evidence(self, dpid, source_ip, rate, threshold,
+                                  force=False):
+        """Encrypt local DoS-evidence score, aggregate homomorphically, and
+        evaluate the decrypted aggregate without stalling the packet path.
+        """
+        if not getattr(self.cfg, "paillier_enabled", False):
+            return None
+        observer = getattr(self, "paillier_observer", None)
+        if observer is None:
+            return None
+        key = self._key(dpid, source_ip)
+        now_m = time.monotonic()
+        last_map = getattr(self, "_last_paillier_record", None)
+        min_interval = max(0.5, float(getattr(self.cfg, "stats_poll_seconds", 1.0)))
+        if (not force and last_map is not None
+                and (now_m - last_map.get(key, 0.0)) < min_interval):
+            return None
+        if last_map is not None:
+            last_map[key] = now_m
+
+        score = calculate_dos_evidence(max(0.0, rate), threshold)
+        ciphertext = observer.contribute(score)
+        self.submit_encrypted_evidence(dpid, source_ip, ciphertext)
+        result = self.evaluate_encrypted_evidence(dpid, source_ip)
+        if result is not None:
+            self.logger.info(
+                "PAILLIER-EVIDENCE dpid=%s src=%s score=%s observers=%s "
+                "decrypted_total=%s avg=%.2f threshold=%.0f over=%s",
+                dpid, source_ip, score, result.observer_count,
+                result.decrypted_total, result.average,
+                result.threshold, result.over_threshold,
+            )
+        return result
 
     # --- helpers -----------------------------------------------------------
 
@@ -198,6 +345,11 @@ class DOSDefense(app_manager.RyuApp):
         if learned is not None:
             for l2_key in [k for k in learned if k[0] == dpid]:
                 learned.pop(l2_key, None)
+        for attr in ("paillier_aggregators", "paillier_evidence", "_last_paillier_record"):
+            mapping = getattr(self, attr, None)
+            if mapping is not None:
+                for p_key in [k for k in mapping if k[0] == dpid]:
+                    mapping.pop(p_key, None)
 
     def _reset_meter_install(self, key):
         """Return a failed/pending Stage 1 install to NORMAL safely."""
@@ -596,6 +748,9 @@ class DOSDefense(app_manager.RyuApp):
         now = time.time()
         threshold, sample = self.current_threshold()
         decision = md.decide(state, rate, threshold, now, self.cfg)
+        self._record_paillier_evidence(
+            datapath.id, source_ip, rate, threshold, force=True
+        )
         if decision.action != md.ACTION_NONE or decision.over_threshold:
             self.logger.warning(
                 "FLOW-STATS DECISION %s",
@@ -1277,10 +1432,21 @@ class DOSDefense(app_manager.RyuApp):
                 )
 
         if decision.action == md.ACTION_INSTALL_METER:
+            self._record_paillier_evidence(
+                datapath.id, source_ip, rate, threshold, force=True
+            )
             self.install_meter(datapath, source_ip)
         elif decision.action == md.ACTION_INSTALL_BLOCK:
+            self._record_paillier_evidence(
+                datapath.id, source_ip, rate, threshold, force=True
+            )
             self.install_temporary_block(datapath, source_ip)
         elif decision.action == md.ACTION_RESET:
+            self._reset_paillier_source(key)
             self.logger.info("Detector reset for src=%s", source_ip)
+        elif decision.over_threshold:
+            self._record_paillier_evidence(
+                datapath.id, source_ip, rate, threshold, force=False
+            )
 
         return state.stage == md.STAGE_BLOCK

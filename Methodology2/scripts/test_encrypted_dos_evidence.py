@@ -1,12 +1,12 @@
 from paillier_crypto import (
-    generate_keys,
+    key_gen,
     encrypt,
     decrypt,
     add_ciphertexts
 )
 
 observer_scores = [35, 45, 20]
-private_key, public_key = generate_keys(64)
+private_key, public_key = key_gen("both", 20)
 
 encrypted_scores = [
     encrypt(score, public_key)

@@ -11,7 +11,7 @@ from dos_evidence import calculate_dos_evidence
 class TrustAggregationTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.keys = pc.generate_keys(128)  # (private, public)
+        cls.keys = pc.key_gen("both", 32)  # (private, public)
 
     def test_multi_observer_sum_correct(self):
         result = ta.run_privacy_preserving_aggregation(

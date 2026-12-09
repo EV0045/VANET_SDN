@@ -1,4 +1,4 @@
-from paillier_crypto import generate_keys, encrypt, decrypt, add_ciphertexts
+from paillier_crypto import key_gen, encrypt, decrypt, add_ciphertexts
 from dos_evidence import calculate_dos_evidence
 
 observers = [
@@ -12,7 +12,7 @@ scores = [
     for rate, threshold in observers
 ]
 
-private_key, public_key = generate_keys(64)
+private_key, public_key = key_gen("both", 20)
 
 encrypted_total = encrypt(0, public_key)
 

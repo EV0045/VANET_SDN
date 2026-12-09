@@ -6,11 +6,49 @@ import _bootstrap  # noqa: F401  (sets sys.path)
 import paillier_crypto as pc
 
 
+class PaillierKeyGenTest(unittest.TestCase):
+    def test_gen_random_prime_returns_prime_of_expected_scale(self):
+        p = pc.gen_random_prime(6)
+        self.assertTrue(pc.is_prime(p))
+        self.assertGreaterEqual(p, 10 ** 5)
+
+    def test_gen_r_is_coprime_and_in_range(self):
+        n = 104729 * 104723
+        r = pc.gen_r(n)
+        self.assertGreaterEqual(r, 1)
+        self.assertLess(r, n)
+        from math import gcd
+        self.assertEqual(gcd(n, r), 1)
+
+    def test_key_gen_modes(self):
+        enc_key = pc.key_gen("enc", 12)
+        self.assertEqual(len(enc_key), 2)
+        n_enc, r_enc = enc_key
+        from math import gcd
+        self.assertEqual(gcd(n_enc, r_enc), 1)
+
+        dec_key = pc.key_gen("dec", 12)
+        self.assertEqual(len(dec_key), 2)
+        n_dec, phi_dec = dec_key
+        self.assertEqual(gcd(n_dec, phi_dec), 1)
+
+        priv, pub = pc.key_gen("both", 16)
+        self.assertEqual(priv[0], pub[0])
+        c = pc.encrypt(42, pub)
+        self.assertEqual(pc.decrypt(c, priv), 42)
+
+    def test_key_gen_rejects_bad_mode_or_length(self):
+        with self.assertRaises(ValueError):
+            pc.key_gen("invalid", 12)
+        with self.assertRaises(ValueError):
+            pc.key_gen("both", 2)
+
+
 class PaillierCoreTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.private_key, cls.public_key = pc.generate_keys(64)
-        (cls.n,) = cls.public_key
+        cls.private_key, cls.public_key = pc.key_gen("both", 20)
+        cls.n = cls.public_key[0]
 
     def test_encrypt_decrypt_roundtrip(self):
         for m in (0, 1, 2, 7, 42, 100, 255):
@@ -75,8 +113,8 @@ class PaillierCoreTest(unittest.TestCase):
 class PaillierEncodingTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.private_key, cls.public_key = pc.generate_keys(128)
-        (cls.n,) = cls.public_key
+        cls.private_key, cls.public_key = pc.key_gen("both", 32)
+        cls.n = cls.public_key[0]
 
     def test_encode_decode_positive(self):
         enc = pc.encode(1.23, 100, self.n)

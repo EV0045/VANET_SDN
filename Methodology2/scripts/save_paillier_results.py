@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from paillier_crypto import generate_keys, encrypt, decrypt, add_ciphertexts
+from paillier_crypto import key_gen, bits_to_digits, encrypt, decrypt, add_ciphertexts
 
 _METHODOLOGY2 = Path(__file__).resolve().parents[1]
 OUTPUT = Path(
@@ -32,7 +32,7 @@ OUTPUT = Path(
 
 def benchmark(key_bits, iterations):
     start = time.perf_counter()
-    private_key, public_key = generate_keys(key_bits)
+    private_key, public_key = key_gen("both", bits_to_digits(key_bits))
     keygen_ms = (time.perf_counter() - start) * 1000
 
     messages = list(range(1, iterations + 1))

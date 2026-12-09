@@ -55,6 +55,18 @@ def _env_opt_str(name: str):
     return value if value not in (None, "") else None
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.environ.get(name)
+    if value in (None, ""):
+        return default
+    lowered = value.strip().lower()
+    if lowered in ("1", "true", "yes", "on"):
+        return True
+    if lowered in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
 @dataclass
 class Med2Config:
     """Runtime configuration for detection and progressive mitigation.
@@ -149,6 +161,19 @@ class Med2Config:
     # Threshold floor applied when the handover rate is high (legitimate churn).
     handover_threshold_floor_pps: float = 150.0  # [DOS_HANDOVER_THRESHOLD_FLOOR_PPS]
 
+    # --- Paillier encrypted DoS-evidence aggregation -------------------------
+    # [DOS_PAILLIER_ENABLED]  Enable Paillier encrypted DoS-evidence aggregation
+    # in the Ryu controller.
+    paillier_enabled: bool = True
+    # [DOS_PAILLIER_KEY_DIGITS]  Total decimal digit length ``y`` passed to
+    # ``paillier_crypto.key_gen("both", y)`` (each prime has y // 2 digits).
+    paillier_key_digits: int = 20
+    # [DOS_PAILLIER_EVIDENCE_THRESHOLD]  Post-decryption aggregate DoS-evidence
+    # threshold applied by the controller's authorised Decryptor.
+    paillier_evidence_threshold: int = 100
+    # [DOS_PAILLIER_MAX_CONTRIBUTION]  Maximum per-observation DoS-evidence score.
+    paillier_max_contribution: int = 100
+
     @classmethod
     def from_env(cls) -> "Med2Config":
         """Build a configuration, applying environment overrides."""
@@ -219,6 +244,18 @@ class Med2Config:
         )
         cfg.handover_threshold_floor_pps = _env_float(
             "DOS_HANDOVER_THRESHOLD_FLOOR_PPS", cfg.handover_threshold_floor_pps
+        )
+        cfg.paillier_enabled = _env_bool(
+            "DOS_PAILLIER_ENABLED", cfg.paillier_enabled
+        )
+        cfg.paillier_key_digits = _env_int(
+            "DOS_PAILLIER_KEY_DIGITS", cfg.paillier_key_digits
+        )
+        cfg.paillier_evidence_threshold = _env_int(
+            "DOS_PAILLIER_EVIDENCE_THRESHOLD", cfg.paillier_evidence_threshold
+        )
+        cfg.paillier_max_contribution = _env_int(
+            "DOS_PAILLIER_MAX_CONTRIBUTION", cfg.paillier_max_contribution
         )
         return cfg
 

@@ -3,7 +3,8 @@ import os
 import time
 from pathlib import Path
 from paillier_crypto import (
-    generate_keys,
+    key_gen,
+    bits_to_digits,
     encrypt,
     decrypt,
     add_ciphertexts
@@ -23,7 +24,7 @@ OUTPUT = Path(
     )
 )
 
-private_key, public_key = generate_keys(KEY_BITS)
+private_key, public_key = key_gen("both", bits_to_digits(KEY_BITS))
 results = []
 
 for count in OBSERVER_COUNTS:

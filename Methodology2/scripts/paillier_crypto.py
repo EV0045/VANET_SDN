@@ -1,31 +1,28 @@
 """Paillier additively-homomorphic encryption (self-contained, stdlib only).
 
-This is a *didactic* implementation used as a privacy-preserving aggregation
-proof of concept for the VANET trust / DoS-evidence experiments. It is NOT a
-production cryptographic library and must not be used to protect real data.
+This is a *didactic* implementation used for privacy-preserving trust and
+DoS-evidence aggregation in Methodology 2 (both standalone experiments and
+Ryu controller integration). It is NOT a production cryptographic library.
 
-Public API (unchanged from the original project so existing tests keep working):
+Public API:
 
-    generate_keys(bits)          -> (private_key, public_key)
-    encrypt(message, public_key) -> ciphertext
+    is_prime(n)                    -> bool (stdlib Miller-Rabin)
+    gen_random_prime(l)            -> random prime of decimal digit length l
+    gen_r(n)                       -> random integer in [1, n) coprime to n
+    key_gen(x, y, verbose=False)   -> (N, r) if x == "enc"
+                                      (N, phi) if x == "dec"
+                                      ((N, phi), (N, r)) if x == "both"
+    encrypt(message, public_key)   -> ciphertext
     decrypt(ciphertext, private_key) -> message
-    add_ciphertexts(a, b, public_key) -> ciphertext  (adds plaintexts mod N)
+    add_ciphertexts(a, b, public_key) -> ciphertext (adds plaintexts mod N)
+    add_plaintext(ciphertext, k, public_key) -> ciphertext
+    aggregate(ciphertexts, public_key) -> ciphertext
+    encode(value, scale, n)        -> scaled/signed int encoding
+    decode(message, scale, n)      -> inverse of encode
 
 Key tuples:
-    public_key  = (n,)
-    private_key = (n, phi)
-
-Additional helpers added for Methodology 2:
-
-    add_plaintext(ciphertext, k, public_key)   homomorphic add of a constant
-    aggregate(ciphertexts, public_key)         sum a list of ciphertexts
-    encode(value, scale, n)                    scaled/signed int encoding
-    decode(message, scale, n)                  inverse of encode
-
-Change from the original: primality testing no longer depends on ``sympy``.
-A standard Miller-Rabin test from the Python standard library is used instead,
-so the module (and every test and benchmark that imports it) runs in a plain
-Python environment with no third-party packages.
+    public_key  = (N, r)   (1-tuple (N,) is also accepted by all helpers)
+    private_key = (N, phi)
 """
 
 from __future__ import annotations
@@ -36,15 +33,14 @@ from secrets import randbelow
 
 # --- Primality (stdlib Miller-Rabin) --------------------------------------
 
-# Small primes for a quick trial-division pre-filter.
 _SMALL_PRIMES = (
     2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61,
     67, 71, 73, 79, 83, 89, 97,
 )
 
 
-def _is_probable_prime(n: int, rounds: int = 40) -> bool:
-    """Miller-Rabin probabilistic primality test."""
+def is_prime(n: int, rounds: int = 40) -> bool:
+    """Miller-Rabin probabilistic primality test (stdlib only)."""
     if n < 2:
         return False
     for p in _SMALL_PRIMES:
@@ -53,19 +49,19 @@ def _is_probable_prime(n: int, rounds: int = 40) -> bool:
         if n % p == 0:
             return False
 
-    # Write n-1 as d * 2^r.
+    # Write n - 1 as d * 2^s.
     d = n - 1
-    r = 0
+    s = 0
     while d % 2 == 0:
         d //= 2
-        r += 1
+        s += 1
 
     for _ in range(rounds):
-        a = 2 + randbelow(n - 3)  # witness in [2, n-2]
+        a = 2 + randbelow(n - 3)  # witness in [2, n - 2]
         x = pow(a, d, n)
         if x == 1 or x == n - 1:
             continue
-        for _ in range(r - 1):
+        for _ in range(s - 1):
             x = pow(x, 2, n)
             if x == n - 1:
                 break
@@ -74,62 +70,135 @@ def _is_probable_prime(n: int, rounds: int = 40) -> bool:
     return True
 
 
-def _random_prime(bits: int) -> int:
-    """Return a random probable prime in [2^(bits-1), 2^bits)."""
-    if bits < 2:
-        raise ValueError("bits must be >= 2")
-    low = 1 << (bits - 1)
-    span = low  # range length so result stays below 2^bits
+def gen_random_prime(l: int) -> int:
+    """Generate a random prime with decimal digit length ``l``.
+
+    Picks a random starting integer in ``[1 * 10**(l - 1), 9 * 10**(l - 1)]``
+    and steps upward through odd candidates until ``is_prime(j)`` is True.
+    """
+    l = int(l)
+    if l < 2:
+        raise ValueError("Prime decimal digit length l must be >= 2")
+    low = 1 * (10 ** (l - 1))
+    high = 9 * (10 ** (l - 1))
+    j = low + randbelow(high - low + 1)
     while True:
-        candidate = low + randbelow(span)
-        candidate |= 1          # make odd
-        candidate |= (1 << (bits - 1))  # ensure top bit set (full size)
-        if _is_probable_prime(candidate):
-            return candidate
+        if is_prime(j):
+            return j
+        if j % 2 == 0:
+            j = j + 1
+        else:
+            j = j + 2
+
+
+def gen_r(n: int) -> int:
+    """Generate a random integer ``r`` in ``[1, n)`` coprime to ``n``."""
+    if n < 3:
+        raise ValueError("Modulus n must be >= 3")
+    j = 1 + randbelow(n - 1)
+    while True:
+        if gcd(n, j) == 1:
+            return j
+        if j % 2 == 0:
+            j = j + 1
+        else:
+            j = j + 2
+        if j >= n:
+            j = 1 + randbelow(n - 1)
+
+
+def bits_to_digits(bits: int) -> int:
+    """Convert an approximate bit length to an even decimal digit length ``y``."""
+    if bits < 16:
+        raise ValueError("bits must be >= 16")
+    digits = max(4, int(round(bits * 0.30103)))
+    if digits % 2 != 0:
+        digits += 1
+    return digits
 
 
 # --- Key generation --------------------------------------------------------
 
-def generate_keys(bits: int = 256):
-    """Generate a Paillier key pair.
+def key_gen(x: str = "both", y: int = 20, verbose: bool = False):
+    """Generate Paillier keys using decimal-length random primes ``p`` and ``q``.
 
-    Returns ``(private_key, public_key)`` with
-    ``public_key = (n,)`` and ``private_key = (n, phi)``.
-
-    ``bits`` is the approximate size of the modulus N. A minimum of 32 bits is
-    enforced only so the small demonstration keys used by the functional tests
-    still work; real use needs >= 2048-bit keys.
+    Parameters
+    ----------
+    x : {"enc", "dec", "both"}
+        - ``"enc"``  returns ``(N, r)``
+        - ``"dec"``  returns ``(N, phi)``
+        - ``"both"`` returns ``((N, phi), (N, r))`` sharing the same ``N``
+          so the private and public keys form a matching pair.
+    y : int
+        Total decimal digit length of ``N``; each prime ``p`` and ``q`` has
+        decimal length ``l = y // 2`` (minimum ``y = 4``).
+    verbose : bool
+        If True, prints the generated parameters and primality/GCD checks.
     """
-    if bits < 32:
-        raise ValueError("Use at least 32 bits for functional tests")
+    if x not in ("enc", "dec", "both"):
+        raise ValueError(
+            f"Unsupported key_gen mode {x!r}; expected 'enc', 'dec', or 'both'"
+        )
+    y = int(y)
+    if y < 4:
+        raise ValueError("Total decimal digit length y must be >= 4")
 
-    half = bits // 2
+    l = y // 2
     while True:
-        p = _random_prime(half)
-        q = _random_prime(half)
+        p = gen_random_prime(l)
+        q = gen_random_prime(l)
         if p == q:
             continue
-        n = p * q
+        N = p * q
         phi = (p - 1) * (q - 1)
-        # For g = 1 + n, decryption needs gcd(phi, n) == 1 and phi invertible.
-        if gcd(phi, n) == 1:
-            return (n, phi), (n,)
+        if gcd(phi, N) == 1:
+            break
+
+    r = gen_r(N)
+
+    if verbose:
+        print("p = ", p, "\nIs p prime? Answer: ", is_prime(p), "\n")
+        print("q = ", q, "\nIs q prime? Answer: ", is_prime(q), "\n")
+        print("N = ", N, "\n")
+        print("r = ", r, "\n")
+        print("GCD(N, r) = ", gcd(r, N), "\n")
+        print("phi = ", phi, "\n")
+        print("GCD(N, phi) = ", gcd(phi, N), "\n")
+
+    if x == "enc":
+        return (N, r)
+    if x == "dec":
+        return (N, phi)
+    return (N, phi), (N, r)
+
+
+# --- Helpers ---------------------------------------------------------------
+
+def _extract_n(public_key) -> int:
+    """Extract modulus N from public_key ``(N, r)`` or ``(N,)``."""
+    if not isinstance(public_key, tuple) or len(public_key) not in (1, 2):
+        raise ValueError("public_key must be a tuple (N, r) or (N,)")
+    return public_key[0]
 
 
 # --- Core operations -------------------------------------------------------
 
-def encrypt(message: int, public_key) -> int:
-    """Encrypt an integer message in [0, N) under g = 1 + N."""
-    (n,) = public_key
-    if not isinstance(message, int) or not 0 <= message < n:
+def encrypt(message: int, public_key, r: int | None = None) -> int:
+    """Encrypt an integer message in [0, N) under g = 1 + N.
+
+    Generates a fresh blinding factor ``r = gen_r(N)`` per encryption unless
+    an explicit ``r`` is provided, preserving semantic security.
+    """
+    n = _extract_n(public_key)
+    if not isinstance(message, int) or isinstance(message, bool) or not 0 <= message < n:
         raise ValueError("Message must be an integer in [0, N)")
 
-    n_squared = n * n
-    while True:
-        r = randbelow(n - 1) + 1
-        if gcd(r, n) == 1:
-            break
+    if r is None:
+        r = gen_r(n)
+    elif not (1 <= r < n and gcd(r, n) == 1):
+        raise ValueError("Blinding factor r must be in [1, N) and coprime to N")
 
+    n_squared = n * n
     return (pow(1 + n, message, n_squared) * pow(r, n, n_squared)) % n_squared
 
 
@@ -152,7 +221,7 @@ def decrypt(ciphertext: int, private_key) -> int:
 
 def add_ciphertexts(ciphertext_a: int, ciphertext_b: int, public_key) -> int:
     """Homomorphically add two ciphertexts (adds their plaintexts mod N)."""
-    (n,) = public_key
+    n = _extract_n(public_key)
     n_squared = n * n
     return (ciphertext_a * ciphertext_b) % n_squared
 
@@ -161,21 +230,16 @@ def add_ciphertexts(ciphertext_a: int, ciphertext_b: int, public_key) -> int:
 
 def add_plaintext(ciphertext: int, constant: int, public_key) -> int:
     """Add a plaintext constant to an encrypted value (homomorphic)."""
-    (n,) = public_key
-    if not isinstance(constant, int) or not 0 <= constant < n:
+    n = _extract_n(public_key)
+    if not isinstance(constant, int) or isinstance(constant, bool) or not 0 <= constant < n:
         raise ValueError("Constant must be an integer in [0, N)")
     n_squared = n * n
     return (ciphertext * pow(1 + n, constant, n_squared)) % n_squared
 
 
 def aggregate(ciphertexts, public_key) -> int:
-    """Sum an iterable of ciphertexts. Empty input encrypts to 0 deterministically.
-
-    An empty aggregate returns the trivial encryption of 0 (``1``), which
-    decrypts to 0; callers that need semantic security for the empty case
-    should encrypt(0) explicitly.
-    """
-    (n,) = public_key
+    """Sum an iterable of ciphertexts. Empty input encrypts to 0 deterministically."""
+    n = _extract_n(public_key)
     n_squared = n * n
     total = 1
     for ciphertext in ciphertexts:
@@ -184,13 +248,7 @@ def aggregate(ciphertexts, public_key) -> int:
 
 
 def encode(value, scale: int, n: int) -> int:
-    """Encode a (possibly negative, possibly fractional) value as an int in [0, N).
-
-    ``value`` is multiplied by ``scale`` and rounded to the nearest integer.
-    Negative encoded values are represented as ``N + v`` (two's-complement style
-    in Z_N), which is standard for Paillier signed arithmetic as long as the
-    true magnitude of every intermediate sum stays well below N/2.
-    """
+    """Encode a (possibly negative, possibly fractional) value as an int in [0, N)."""
     if scale <= 0:
         raise ValueError("scale must be a positive integer")
     scaled = round(value * scale)

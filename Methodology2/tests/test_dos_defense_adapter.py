@@ -667,5 +667,52 @@ class ControllerAdapterTest(unittest.TestCase):
             os.remove(path)
 
 
+    def test_paillier_controller_integration_stage1_polled_and_recovery(self):
+        import trust_aggregation as ta
+
+        controller = self.make_controller(
+            paillier_enabled=True,
+            paillier_key_digits=16,
+            paillier_evidence_threshold=100,
+        )
+        controller._init_paillier()
+        self.assertIsNotNone(controller.paillier_public_key)
+        self.assertIsNotNone(controller.paillier_private_key)
+        self.assertEqual(
+            controller.paillier_public_key[0],
+            controller.paillier_private_key[0],
+        )
+
+        datapath = FakeDatapath()
+        self.install_and_activate(controller, datapath, "10.0.0.3")
+        state = controller._state((datapath.id, "10.0.0.3"))
+        state.stage = md.STAGE_METER
+        state.metered_at = 0.0
+
+        # External RSU/observer submits an encrypted DoS-evidence score of 50.
+        rsu_observer = ta.Observer(
+            controller.paillier_public_key, name="rsu-ap1", max_contribution=100
+        )
+        count = controller.submit_encrypted_evidence(
+            datapath.id, "10.0.0.3", rsu_observer.contribute(50)
+        )
+        self.assertEqual(count, 1)
+
+        # Polled flow-stats interval adds a local encrypted score (rate=30 pps
+        # vs 10 pps threshold -> ratio=3.0 -> score=100) and evaluates aggregate.
+        controller._apply_polled_rate(datapath, "10.0.0.3", 30.0)
+        ev_result = controller.evaluate_encrypted_evidence(datapath.id, "10.0.0.3")
+        self.assertIsNotNone(ev_result)
+        self.assertEqual(ev_result.observer_count, 2)
+        self.assertEqual(ev_result.decrypted_total, 150)
+        self.assertTrue(ev_result.over_threshold)
+        self.assertIn((datapath.id, "10.0.0.3"), controller.paillier_evidence)
+
+        # Clearing datapath state (disconnect/reconnect) wipes per-source crypto state.
+        controller._clear_datapath_local_state(datapath.id)
+        self.assertNotIn((datapath.id, "10.0.0.3"), controller.paillier_aggregators)
+        self.assertNotIn((datapath.id, "10.0.0.3"), controller.paillier_evidence)
+
+
 if __name__ == "__main__":
     unittest.main()
