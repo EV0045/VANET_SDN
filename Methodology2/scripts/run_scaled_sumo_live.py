@@ -342,12 +342,39 @@ def run_live_trial(scenario: str, seed: int, num_stations: int, out_dir: Path,
     live_raw_mob_csv = out_dir / "live_mobility_raw.csv"
     controller_log_path = out_dir / "controller.log"
 
-    # Clean any leftover Mininet/OVS wireless interfaces (and stale controller unless external).
-    subprocess.run(["mn", "-c"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if not external_controller:
+    # Clean any leftover Mininet/OVS wireless interfaces.
+    # NOTE: `mn -c` runs `killall ryu-manager` and `rm -f /tmp/*.log`, which
+    # would immediately kill Terminal 1's external Ryu controller! When using
+    # --external-controller, clean only Mininet/OVS/WiFi state and preserve Ryu.
+    def _cleanup_preserve_ryu():
+        for br in ("s1", "ap1", "ap2"):
+            subprocess.run(
+                ["ovs-vsctl", "--if-exists", "del-br", br],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        for proc_name in ("hostapd", "wpa_supplicant", "mnexec"):
+            subprocess.run(
+                ["pkill", "-9", "-x", proc_name],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        subprocess.run(
+            ["modprobe", "-r", "mac80211_hwsim"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+
+    if external_controller:
+        _cleanup_preserve_ryu()
+    else:
+        subprocess.run(["mn", "-c"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run(["fuser", "-k", f"{controller_port}/tcp"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     # Seed initial mobility CSV header so controller starts cleanly.
+    # Under Linux fs.protected_regular=2, root cannot open a non-root file in
+    # sticky /tmp for writing; unlink first so root creates a fresh 0644 file
+    # that non-root Ryu in Terminal 1 can read cleanly.
+    if external_controller:
+        live_mob_csv.unlink(missing_ok=True)
+        live_handover_csv.unlink(missing_ok=True)
     with live_mob_csv.open("w", newline="") as handle:
         csv.writer(handle).writerow([
             "time", "vehicle_count", "average_speed",
@@ -359,6 +386,9 @@ def run_live_trial(scenario: str, seed: int, num_stations: int, out_dir: Path,
             "timestamp_unix", "time_seconds", "station",
             "previous_ap", "current_ap", "handover_count",
         ])
+    if external_controller:
+        os.chmod(live_mob_csv, 0o644)
+        os.chmod(live_handover_csv, 0o644)
 
     # Controller configuration tuned for deterministic Stage 0 -> Stage 1 -> Stage 2 -> Recovery
     ctrl_env = os.environ.copy()
@@ -823,7 +853,10 @@ def run_live_trial(scenario: str, seed: int, num_stations: int, out_dir: Path,
             ctrl_log_file.close()
         if external_controller and Path("/tmp/marsvanet_external_ryu.log").exists():
             shutil.copy2("/tmp/marsvanet_external_ryu.log", controller_log_path)
-        subprocess.run(["mn", "-c"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if external_controller:
+            _cleanup_preserve_ryu()
+        else:
+            subprocess.run(["mn", "-c"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     metrics = _compute_trial_summary(
         out_dir=out_dir,

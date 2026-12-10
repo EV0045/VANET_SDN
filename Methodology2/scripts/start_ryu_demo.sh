@@ -11,9 +11,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export PATH="/home/ev/.local/bin:$PATH"
 export PYTHONPATH="/home/ev/.local/lib/python3.10/site-packages:$SCRIPT_DIR:${PYTHONPATH:-}"
 
-# Shared live CSVs updated in real time by Terminal 2's SUMO + Mininet-WiFi run:
-echo "time,vehicle_count,average_speed,minimum_speed,maximum_speed,x_min,x_max,y_min,y_max,timestamp_unix" > /tmp/marsvanet_live_mobility.csv
-echo "timestamp_unix,time_seconds,station,previous_ap,current_ap,handover_count" > /tmp/marsvanet_live_handovers.csv
+# Shared live CSVs updated in real time by Terminal 2's SUMO + Mininet-WiFi run.
+# (Do not pre-create in sticky /tmp as non-root: Linux fs.protected_regular=2
+# blocks sudo/root in Terminal 2 from opening ev-owned files in /tmp for write.
+# dos_defense_v2.py hot-reloads them automatically as soon as Terminal 2 writes them.)
 : > /tmp/marsvanet_external_ryu.log
 
 export DOS_AP2_DPID="0x1000000000000002"
